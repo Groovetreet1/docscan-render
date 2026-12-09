@@ -1,0 +1,19 @@
+{
+  "name": "docscanner-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
+    "check": "node --check src/index.js && node --check src/config.js && node --check src/db.js && node --check src/auth.js && node --check src/password.js && node --check src/llm.js && node --check src/google.js && node --check src/routes/scan.js && node --check src/routes/auth.js && node --check src/routes/admin.js && node --check src/routes/settings.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "googleapis": "^144.0.0",
+    "jose": "^5.9.6",
+    "multer": "^2.0.2"
+  }
+}
