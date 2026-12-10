@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
-import { config, normalizeTab } from '../config.js';
+import { config, fieldsFor, normalizeTab } from '../config.js';
 import { extractFields } from '../llm.js';
 import { appendRow, ensureSheet, readFields, updateFields, uploadPdf } from '../google.js';
 import { requireAuth } from '../auth.js';
@@ -110,6 +110,8 @@ router.post(
         facture: field(req.body, 'facture'),
         fournisseur: field(req.body, 'fournisseur'),
         client: field(req.body, 'client'),
+        banque: field(req.body, 'banque'),
+        beneficiaire: field(req.body, 'beneficiaire'),
       };
 
       // Si l'interface n'a pas envoyé de titre, on tente l'extraction (secours).
@@ -122,6 +124,8 @@ router.post(
         reviewed.facture = reviewed.facture || extracted.facture || '';
         reviewed.fournisseur = reviewed.fournisseur || extracted.fournisseur || '';
         reviewed.client = reviewed.client || extracted.client || '';
+        reviewed.banque = reviewed.banque || extracted.banque || '';
+        reviewed.beneficiaire = reviewed.beneficiaire || extracted.beneficiaire || '';
       }
 
       if (!reviewed.title) reviewed.title = path.parse(pdfFile.originalname).name || 'document';
@@ -131,21 +135,17 @@ router.post(
       const confidence = extracted?.confidence || 'reviewed';
       const needsReview = extracted ? extracted.needsReview : false;
 
-      const drive = await uploadPdf(pdfFile.buffer, fileName);
+      const drive = await uploadPdf(pdfFile.buffer, fileName, tab);
       await ensureSheet(tab);
-      const sheet = await appendRow([
+      const values = [
         nowForSheet(),
-        reviewed.title,
-        reviewed.date,
-        reviewed.montant,
-        reviewed.facture,
-        reviewed.fournisseur,
-        reviewed.client,
+        ...fieldsFor(tab).map((name) => reviewed[name] || ''),
         fileName,
         drive.webViewLink,
         confidence,
         needsReview ? 'A verifier' : 'OK',
-      ], tab);
+      ];
+      const sheet = await appendRow(values, tab);
 
       return res.status(201).json({
         ok: true,
@@ -180,6 +180,8 @@ router.patch('/entry/:row', async (req, res, next) => {
       facture: provided('facture'),
       fournisseur: provided('fournisseur'),
       client: provided('client'),
+      banque: provided('banque'),
+      beneficiaire: provided('beneficiaire'),
     };
     await updateFields(row, values, tab);
     return res.json({ ok: true, row, tab, ...values });

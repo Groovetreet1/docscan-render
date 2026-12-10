@@ -86,9 +86,41 @@ export const SHEET_HEADERS = [
 /** Applique les reglages globaux (DB) par-dessus les valeurs du .env. */
 export const DOCUMENT_TABS = ['Factures', 'Banque', 'Relevé bancaire'];
 
-/** En attendant les colonnes précises de chaque onglet, on garde un socle commun. */
+/** Champs extraits et colonnes de chaque onglet. */
+export const TAB_FIELDS = {
+  Factures: ['title', 'date', 'montant', 'facture', 'fournisseur', 'client'],
+  Banque: ['date', 'banque', 'beneficiaire', 'montant'],
+  'Relevé bancaire': ['title', 'date', 'montant', 'facture', 'fournisseur', 'client'],
+};
+
+const FIELD_LABELS = {
+  title: 'Titre',
+  date: 'Date document',
+  montant: 'Montant',
+  facture: 'N° facture',
+  fournisseur: 'Fournisseur',
+  client: 'Client',
+  banque: 'Banque',
+  beneficiaire: 'Bénéficiaire',
+};
+
+export function fieldsFor(tab) {
+  return TAB_FIELDS[tab] || TAB_FIELDS.Factures;
+}
+
 export function headersFor(tab) {
-  return SHEET_HEADERS;
+  return ['Ajouté le', ...fieldsFor(tab).map((field) => FIELD_LABELS[field]), 'Nom fichier', 'Lien Drive', 'Confiance', 'Statut'];
+}
+
+export function columnLetter(index) {
+  let value = index;
+  let result = '';
+  while (value > 0) {
+    value -= 1;
+    result = String.fromCharCode(65 + (value % 26)) + result;
+    value = Math.floor(value / 26);
+  }
+  return result;
 }
 
 export function normalizeTab(value) {

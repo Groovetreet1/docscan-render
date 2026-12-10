@@ -1,10 +1,11 @@
 import { Readable } from 'node:stream';
 import { google } from 'googleapis';
-import { config, headersFor } from './config.js';
+import { columnLetter, config, fieldsFor, headersFor } from './config.js';
 
 let driveClient = null;
 let sheetsClient = null;
 let authClient = null;
+const folderCache = {};
 
 export function initGoogle() {
   if (!config.serviceAccount?.client_email || !config.serviceAccount?.private_key) return false;
@@ -42,28 +43,62 @@ export async function ensureSheet(tabName = config.sheetTab) {
     });
   }
 
+  const lastColumn = columnLetter(headersFor(tab).length);
   const header = await sheetsClient.spreadsheets.values.get({
     spreadsheetId,
-    range: `${tab}!A1:K1`,
+    range: `${tab}!A1:${lastColumn}1`,
   });
   if (!header.data.values?.length) {
     await sheetsClient.spreadsheets.values.update({
       spreadsheetId,
-      range: `${tab}!A1:K1`,
+      range: `${tab}!A1:${lastColumn}1`,
       valueInputOption: 'USER_ENTERED',
       requestBody: { values: [headersFor(tab)] },
     });
   }
 }
 
-export async function uploadPdf(buffer, fileName) {
+/** Un dossier par type de document dans le Shared Drive (créé si besoin). */
+export async function folderForTab(tabName) {
   if (!driveClient) throw new Error('Google Drive non configuré');
+  const tab = tabName || config.sheetTab;
+  if (folderCache[tab]) return folderCache[tab];
+
+  const safeTab = String(tab).replace(/'/g, "\\'");
+  const list = await driveClient.files.list({
+    q: `'${config.driveFolderId}' in parents and mimeType = 'application/vnd.google-apps.folder' and name = '${safeTab}' and trashed = false`,
+    corpora: 'drive',
+    driveId: config.driveFolderId,
+    includeItemsFromAllDrives: true,
+    supportsAllDrives: true,
+    fields: 'files(id,name)',
+  });
+  let id = list.data.files?.[0]?.id;
+  if (!id) {
+    const created = await driveClient.files.create({
+      supportsAllDrives: true,
+      requestBody: {
+        name: tab,
+        mimeType: 'application/vnd.google-apps.folder',
+        parents: [config.driveFolderId],
+      },
+      fields: 'id,name',
+    });
+    id = created.data.id;
+  }
+  folderCache[tab] = id;
+  return id;
+}
+
+export async function uploadPdf(buffer, fileName, tabName) {
+  if (!driveClient) throw new Error('Google Drive non configuré');
+  const folderId = await folderForTab(tabName);
 
   const { data } = await driveClient.files.create({
     supportsAllDrives: true,
     requestBody: {
       name: fileName,
-      parents: [config.driveFolderId],
+      parents: [folderId],
     },
     media: {
       mimeType: 'application/pdf',
@@ -97,7 +132,7 @@ export async function appendRow(values, tabName = config.sheetTab) {
 
   const { data } = await sheetsClient.spreadsheets.values.append({
     spreadsheetId: config.sheetId,
-    range: `${tabName}!A:K`,
+    range: `${tabName}!A:${columnLetter(headersFor(tabName).length)}`,
     valueInputOption: 'USER_ENTERED',
     insertDataOption: 'INSERT_ROWS',
     requestBody: { values: [values] },
@@ -121,41 +156,29 @@ export async function appendRow(values, tabName = config.sheetTab) {
 
 export async function readFields(row, tabName = config.sheetTab) {
   if (!sheetsClient || !config.sheetId) throw new Error('Google Sheets non configuré');
+  const fields = fieldsFor(tabName);
+  const lastColumn = columnLetter(1 + fields.length);
   const { data } = await sheetsClient.spreadsheets.values.get({
     spreadsheetId: config.sheetId,
-    range: `${tabName}!B${row}:G${row}`,
+    range: `${tabName}!B${row}:${lastColumn}${row}`,
   });
   const values = data.values?.[0] || [];
-  return {
-    title: values[0] || '',
-    date: values[1] || '',
-    montant: values[2] || '',
-    facture: values[3] || '',
-    fournisseur: values[4] || '',
-    client: values[5] || '',
-  };
+  return Object.fromEntries(fields.map((field, index) => [field, values[index] || '']));
 }
 
-/** Corrige uniquement les colonnes B a G (champs modifiables). */
+/** Corrige uniquement les colonnes de champs de l'onglet concerné. */
 export async function updateFields(row, values, tabName = config.sheetTab) {
   if (!sheetsClient || !config.sheetId) throw new Error('Google Sheets non configuré');
   const rowNumber = Number(row);
   if (!Number.isInteger(rowNumber) || rowNumber < 2) throw new Error('Numéro de ligne invalide');
 
+  const fields = fieldsFor(tabName);
+  const lastColumn = columnLetter(1 + fields.length);
   await sheetsClient.spreadsheets.values.update({
     spreadsheetId: config.sheetId,
-    range: `${tabName}!B${rowNumber}:G${rowNumber}`,
+    range: `${tabName}!B${rowNumber}:${lastColumn}${rowNumber}`,
     valueInputOption: 'USER_ENTERED',
-    requestBody: {
-      values: [[
-        values.title || '',
-        values.date || '',
-        values.montant || '',
-        values.facture || '',
-        values.fournisseur || '',
-        values.client || '',
-      ]],
-    },
+    requestBody: { values: [fields.map((field) => values[field] || '')] },
   });
   return { row: rowNumber };
 }

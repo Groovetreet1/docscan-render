@@ -11,6 +11,8 @@ Reponds UNIQUEMENT avec un objet JSON valide, sans Markdown, avec exactement ces
   "facture": string|null,
   "fournisseur": string|null,
   "client": string|null,
+  "banque": string|null,
+  "beneficiaire": string|null,
   "confidence": "high"|"medium"|"low"
 }
 
@@ -22,6 +24,8 @@ Regles :
 - "facture" : le numero de facture / reference du document (ex: "F-2026-014"). null si absent.
 - "fournisseur" : le nom du fournisseur ou de l'emetteur du document (celui qui facture). null si absent.
 - "client" : le nom du client / destinataire facture (ex: "Client: ACME", "A l'attention de ...", "Facture pour ..."). Ne pas confondre avec le fournisseur. null si absent.
+- "banque" : le nom de la banque. Sur un document bancaire, il est souvent ecrit juste sous la date. null si absent.
+- "beneficiaire" : le nom du beneficiaire du virement/paiement. null si absent.
 - Si une information est absente ou illisible, mets null. Ne devine jamais.
 - Reponds en JSON brut, rien d'autre.`;
 
@@ -35,9 +39,11 @@ const RESPONSE_SCHEMA = {
     facture: { type: 'STRING', nullable: true },
     fournisseur: { type: 'STRING', nullable: true },
     client: { type: 'STRING', nullable: true },
+    banque: { type: 'STRING', nullable: true },
+    beneficiaire: { type: 'STRING', nullable: true },
     confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] },
   },
-  required: ['title', 'date', 'dateRaw', 'montant', 'facture', 'fournisseur', 'client', 'confidence'],
+  required: ['title', 'date', 'dateRaw', 'montant', 'facture', 'fournisseur', 'client', 'banque', 'beneficiaire', 'confidence'],
 };
 
 function parseModelJson(text) {
@@ -164,9 +170,11 @@ function textOrNull(value) {
 export async function extractFields(imageBuffer, mimeType = 'image/jpeg', tab) {
   try {
     const base64 = imageBuffer.toString('base64');
-    const prompt = tab && tab !== 'Factures'
-      ? `${EXTRACTION_PROMPT}\n\nContexte : il s'agit d'un document de type "${tab}". Adapte les champs si ce type de document a ses propres informations (ex: banque, agence, RIB, solde).`
-      : EXTRACTION_PROMPT;
+    const prompt = tab === 'Banque'
+      ? `${EXTRACTION_PROMPT}\n\nContexte BANQUE : extrais surtout la date, le nom de la banque (souvent juste sous la date), le beneficiaire et le montant.`
+      : tab && tab !== 'Factures'
+        ? `${EXTRACTION_PROMPT}\n\nContexte : document de type "${tab}". Adapte les champs si ce type a ses propres informations.`
+        : EXTRACTION_PROMPT;
     const text = config.llmProvider === 'openai'
       ? await callOpenAI(base64, mimeType, prompt)
       : await callGemini(base64, mimeType, { prompt });
@@ -174,10 +182,6 @@ export async function extractFields(imageBuffer, mimeType = 'image/jpeg', tab) {
     const parsed = parseModelJson(text);
     const dateRaw = textOrNull(parsed.dateRaw) || textOrNull(parsed.date);
     const date = normalizeDate(parsed.date) || normalizeDate(dateRaw);
-    const confidence = ['high', 'medium', 'low'].includes(parsed.confidence)
-      ? parsed.confidence
-      : (parsed.title && date ? 'high' : 'low');
-
     const result = {
       title: textOrNull(parsed.title),
       date,
@@ -186,11 +190,17 @@ export async function extractFields(imageBuffer, mimeType = 'image/jpeg', tab) {
       facture: textOrNull(parsed.facture),
       fournisseur: textOrNull(parsed.fournisseur),
       client: textOrNull(parsed.client),
-      confidence,
-      needsReview: !parsed.title || !date,
-      error: null,
+      banque: textOrNull(parsed.banque),
+      beneficiaire: textOrNull(parsed.beneficiaire),
     };
-    return result;
+    const complete = tab === 'Banque'
+      ? Boolean(result.date && result.banque && result.beneficiaire && result.montant)
+      : Boolean(result.title && result.date);
+    const confidence = ['high', 'medium', 'low'].includes(parsed.confidence)
+      ? parsed.confidence
+      : (complete ? 'high' : 'low');
+
+    return { ...result, confidence, needsReview: !complete, error: null };
   } catch (error) {
     return {
       title: null,
@@ -200,6 +210,8 @@ export async function extractFields(imageBuffer, mimeType = 'image/jpeg', tab) {
       facture: null,
       fournisseur: null,
       client: null,
+      banque: null,
+      beneficiaire: null,
       confidence: 'low',
       needsReview: true,
       error: error.message,
