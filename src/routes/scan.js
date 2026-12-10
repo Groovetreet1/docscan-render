@@ -5,6 +5,7 @@ import { config, fieldsFor, normalizeTab } from '../config.js';
 import { extractFields } from '../llm.js';
 import { appendRow, ensureSheet, readFields, updateFields, uploadPdf } from '../google.js';
 import { requireAuth } from '../auth.js';
+import { enhancePhotoWithGemini } from '../enhance.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -17,7 +18,7 @@ const upload = multer({
       if (file.mimetype === 'application/pdf' || /\.pdf$/i.test(file.originalname)) return callback(null, true);
       return callback(new Error('Le fichier PDF est invalide'));
     }
-    if (file.fieldname === 'cover') {
+    if (file.fieldname === 'cover' || file.fieldname === 'image') {
       if (/^image\//.test(file.mimetype)) return callback(null, true);
       return callback(new Error('La page d apercu doit etre une image'));
     }
@@ -26,6 +27,7 @@ const upload = multer({
 });
 
 const coverOnly = upload.fields([{ name: 'cover', maxCount: 1 }]);
+const imageOnly = upload.single('image');
 
 const pdfOnly = upload.fields([{ name: 'pdf', maxCount: 1 }]);
 
@@ -58,6 +60,25 @@ router.post('/extract', coverOnly, async (req, res, next) => {
       return res.status(400).json({ error: { code: 'MISSING_COVER', message: 'Image manquante' } });
     }
     return res.json(await extractFields(cover.buffer, cover.mimetype, normalizeTab(req.body?.sheetTab)));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/** Recadrage + nettoyage automatique d'une photo via Gemini. */
+router.post('/enhance', imageOnly, async (req, res, next) => {
+  try {
+    const image = req.file;
+    if (!image) {
+      return res.status(400).json({ error: { code: 'MISSING_IMAGE', message: 'Image manquante' } });
+    }
+    const enhanced = await enhancePhotoWithGemini(image.buffer, image.mimetype);
+    if (!enhanced) {
+      return res.status(422).json({ error: { code: 'ENHANCE_FAILED', message: 'Gemini image indisponible' } });
+    }
+    res.set('Content-Type', 'image/jpeg');
+    res.set('X-Enhanced-By', 'gemini');
+    return res.send(enhanced);
   } catch (error) {
     return next(error);
   }
