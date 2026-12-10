@@ -13,6 +13,8 @@ Reponds UNIQUEMENT avec un objet JSON valide, sans Markdown, avec exactement ces
   "client": string|null,
   "banque": string|null,
   "beneficiaire": string|null,
+  "mois": string|null,
+  "intituleTiers": string|null,
   "confidence": "high"|"medium"|"low"
 }
 
@@ -26,6 +28,8 @@ Regles :
 - "client" : le nom du client / destinataire facture (ex: "Client: ACME", "A l'attention de ...", "Facture pour ..."). Ne pas confondre avec le fournisseur. null si absent.
 - "banque" : le nom de la banque. Sur un document bancaire, il est souvent ecrit juste sous la date. null si absent.
 - "beneficiaire" : le nom du beneficiaire du virement/paiement. null si absent.
+- "mois" : le mois du releve, tel qu'ecrit (ex: "12/2026", "Decembre 2026"). null si absent.
+- "intituleTiers" : l'intitule du tiers (le libelle de l'operation / nom du tiers) uniquement, sans detail supplementaire. null si absent.
 - Si une information est absente ou illisible, mets null. Ne devine jamais.
 - Reponds en JSON brut, rien d'autre.`;
 
@@ -41,9 +45,11 @@ const RESPONSE_SCHEMA = {
     client: { type: 'STRING', nullable: true },
     banque: { type: 'STRING', nullable: true },
     beneficiaire: { type: 'STRING', nullable: true },
+    mois: { type: 'STRING', nullable: true },
+    intituleTiers: { type: 'STRING', nullable: true },
     confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] },
   },
-  required: ['title', 'date', 'dateRaw', 'montant', 'facture', 'fournisseur', 'client', 'banque', 'beneficiaire', 'confidence'],
+  required: ['title', 'date', 'dateRaw', 'montant', 'facture', 'fournisseur', 'client', 'banque', 'beneficiaire', 'mois', 'intituleTiers', 'confidence'],
 };
 
 function parseModelJson(text) {
@@ -172,7 +178,9 @@ export async function extractFields(imageBuffer, mimeType = 'image/jpeg', tab) {
     const base64 = imageBuffer.toString('base64');
     const prompt = tab === 'Banque'
       ? `${EXTRACTION_PROMPT}\n\nContexte BANQUE : extrais surtout la date, le nom de la banque (souvent juste sous la date), le beneficiaire et le montant.`
-      : tab && tab !== 'Factures'
+      : tab === 'Relevé bancaire'
+        ? `${EXTRACTION_PROMPT}\n\nContexte RELEVE BANCAIRE : extrais uniquement le mois du releve, le nom de la banque et l'intitule du tiers (sans autre detail).`
+        : tab && tab !== 'Factures'
         ? `${EXTRACTION_PROMPT}\n\nContexte : document de type "${tab}". Adapte les champs si ce type a ses propres informations.`
         : EXTRACTION_PROMPT;
     const text = config.llmProvider === 'openai'
@@ -192,10 +200,14 @@ export async function extractFields(imageBuffer, mimeType = 'image/jpeg', tab) {
       client: textOrNull(parsed.client),
       banque: textOrNull(parsed.banque),
       beneficiaire: textOrNull(parsed.beneficiaire),
+      mois: textOrNull(parsed.mois),
+      intituleTiers: textOrNull(parsed.intituleTiers),
     };
     const complete = tab === 'Banque'
       ? Boolean(result.date && result.banque && result.beneficiaire && result.montant)
-      : Boolean(result.title && result.date);
+      : tab === 'Relevé bancaire'
+        ? Boolean(result.mois && result.banque && result.intituleTiers)
+        : Boolean(result.title && result.date);
     const confidence = ['high', 'medium', 'low'].includes(parsed.confidence)
       ? parsed.confidence
       : (complete ? 'high' : 'low');
@@ -212,6 +224,8 @@ export async function extractFields(imageBuffer, mimeType = 'image/jpeg', tab) {
       client: null,
       banque: null,
       beneficiaire: null,
+      mois: null,
+      intituleTiers: null,
       confidence: 'low',
       needsReview: true,
       error: error.message,

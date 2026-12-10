@@ -90,7 +90,7 @@ export const DOCUMENT_TABS = ['Factures', 'Banque', 'Relevé bancaire'];
 export const TAB_FIELDS = {
   Factures: ['title', 'date', 'montant', 'facture', 'fournisseur', 'client'],
   Banque: ['date', 'banque', 'beneficiaire', 'montant'],
-  'Relevé bancaire': ['title', 'date', 'montant', 'facture', 'fournisseur', 'client'],
+  'Relevé bancaire': ['mois', 'banque', 'intituleTiers'],
 };
 
 const FIELD_LABELS = {
@@ -102,6 +102,8 @@ const FIELD_LABELS = {
   client: 'Client',
   banque: 'Banque',
   beneficiaire: 'Bénéficiaire',
+  mois: 'Mois',
+  intituleTiers: 'Intitulé tiers',
 };
 
 export function fieldsFor(tab) {

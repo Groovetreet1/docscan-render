@@ -112,6 +112,8 @@ router.post(
         client: field(req.body, 'client'),
         banque: field(req.body, 'banque'),
         beneficiaire: field(req.body, 'beneficiaire'),
+        mois: field(req.body, 'mois'),
+        intituleTiers: field(req.body, 'intituleTiers'),
       };
 
       // Si l'interface n'a pas envoyé de titre, on tente l'extraction (secours).
@@ -126,6 +128,8 @@ router.post(
         reviewed.client = reviewed.client || extracted.client || '';
         reviewed.banque = reviewed.banque || extracted.banque || '';
         reviewed.beneficiaire = reviewed.beneficiaire || extracted.beneficiaire || '';
+        reviewed.mois = reviewed.mois || extracted.mois || '';
+        reviewed.intituleTiers = reviewed.intituleTiers || extracted.intituleTiers || '';
       }
 
       if (!reviewed.title) reviewed.title = path.parse(pdfFile.originalname).name || 'document';
@@ -182,6 +186,8 @@ router.patch('/entry/:row', async (req, res, next) => {
       client: provided('client'),
       banque: provided('banque'),
       beneficiaire: provided('beneficiaire'),
+      mois: provided('mois'),
+      intituleTiers: provided('intituleTiers'),
     };
     await updateFields(row, values, tab);
     return res.json({ ok: true, row, tab, ...values });
