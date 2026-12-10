@@ -108,6 +108,7 @@ router.post(
         montant: field(req.body, 'montant'),
         facture: field(req.body, 'facture'),
         fournisseur: field(req.body, 'fournisseur'),
+        client: field(req.body, 'client'),
       };
 
       // Si l'interface n'a pas envoyé de titre, on tente l'extraction (secours).
@@ -119,6 +120,7 @@ router.post(
         reviewed.montant = reviewed.montant || extracted.montant || '';
         reviewed.facture = reviewed.facture || extracted.facture || '';
         reviewed.fournisseur = reviewed.fournisseur || extracted.fournisseur || '';
+        reviewed.client = reviewed.client || extracted.client || '';
       }
 
       if (!reviewed.title) reviewed.title = path.parse(pdfFile.originalname).name || 'document';
@@ -136,6 +138,7 @@ router.post(
         reviewed.montant,
         reviewed.facture,
         reviewed.fournisseur,
+        reviewed.client,
         fileName,
         drive.webViewLink,
         confidence,
@@ -173,6 +176,7 @@ router.patch('/entry/:row', async (req, res, next) => {
       montant: provided('montant'),
       facture: provided('facture'),
       fournisseur: provided('fournisseur'),
+      client: provided('client'),
     };
     await updateFields(row, values);
     return res.json({ ok: true, row, ...values });

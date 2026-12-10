@@ -10,6 +10,7 @@ Reponds UNIQUEMENT avec un objet JSON valide, sans Markdown, avec exactement ces
   "montant": string|null,
   "facture": string|null,
   "fournisseur": string|null,
+  "client": string|null,
   "confidence": "high"|"medium"|"low"
 }
 
@@ -19,7 +20,8 @@ Regles :
 - "dateRaw" : la date exacte telle qu'ecrite sur le document.
 - "montant" : le montant total (TTC si present), tel qu'ecrit, avec sa devise si visible (ex: "1 234,56 EUR"). null si absent.
 - "facture" : le numero de facture / reference du document (ex: "F-2026-014"). null si absent.
-- "fournisseur" : le nom du fournisseur ou de l'emetteur du document. null si absent.
+- "fournisseur" : le nom du fournisseur ou de l'emetteur du document (celui qui facture). null si absent.
+- "client" : le nom du client / destinataire facture (ex: "Client: ACME", "A l'attention de ...", "Facture pour ..."). Ne pas confondre avec le fournisseur. null si absent.
 - Si une information est absente ou illisible, mets null. Ne devine jamais.
 - Reponds en JSON brut, rien d'autre.`;
 
@@ -32,9 +34,10 @@ const RESPONSE_SCHEMA = {
     montant: { type: 'STRING', nullable: true },
     facture: { type: 'STRING', nullable: true },
     fournisseur: { type: 'STRING', nullable: true },
+    client: { type: 'STRING', nullable: true },
     confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] },
   },
-  required: ['title', 'date', 'dateRaw', 'montant', 'facture', 'fournisseur', 'confidence'],
+  required: ['title', 'date', 'dateRaw', 'montant', 'facture', 'fournisseur', 'client', 'confidence'],
 };
 
 function parseModelJson(text) {
@@ -179,6 +182,7 @@ export async function extractFields(imageBuffer, mimeType = 'image/jpeg') {
       montant: textOrNull(parsed.montant),
       facture: textOrNull(parsed.facture),
       fournisseur: textOrNull(parsed.fournisseur),
+      client: textOrNull(parsed.client),
       confidence,
       needsReview: !parsed.title || !date,
       error: null,
@@ -192,6 +196,7 @@ export async function extractFields(imageBuffer, mimeType = 'image/jpeg') {
       montant: null,
       facture: null,
       fournisseur: null,
+      client: null,
       confidence: 'low',
       needsReview: true,
       error: error.message,

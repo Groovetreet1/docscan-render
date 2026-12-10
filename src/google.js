@@ -44,12 +44,12 @@ export async function ensureSheet() {
 
   const header = await sheetsClient.spreadsheets.values.get({
     spreadsheetId,
-    range: `${tab}!A1:J1`,
+    range: `${tab}!A1:K1`,
   });
   if (!header.data.values?.length) {
     await sheetsClient.spreadsheets.values.update({
       spreadsheetId,
-      range: `${tab}!A1:J1`,
+      range: `${tab}!A1:K1`,
       valueInputOption: 'USER_ENTERED',
       requestBody: { values: [SHEET_HEADERS] },
     });
@@ -97,7 +97,7 @@ export async function appendRow(values) {
 
   const { data } = await sheetsClient.spreadsheets.values.append({
     spreadsheetId: config.sheetId,
-    range: `${config.sheetTab}!A:J`,
+    range: `${config.sheetTab}!A:K`,
     valueInputOption: 'USER_ENTERED',
     insertDataOption: 'INSERT_ROWS',
     requestBody: { values: [values] },
@@ -123,7 +123,7 @@ export async function readFields(row) {
   if (!sheetsClient || !config.sheetId) throw new Error('Google Sheets non configuré');
   const { data } = await sheetsClient.spreadsheets.values.get({
     spreadsheetId: config.sheetId,
-    range: `${config.sheetTab}!B${row}:F${row}`,
+    range: `${config.sheetTab}!B${row}:G${row}`,
   });
   const values = data.values?.[0] || [];
   return {
@@ -132,10 +132,11 @@ export async function readFields(row) {
     montant: values[2] || '',
     facture: values[3] || '',
     fournisseur: values[4] || '',
+    client: values[5] || '',
   };
 }
 
-/** Corrige uniquement les colonnes B a F (champs modifiables). */
+/** Corrige uniquement les colonnes B a G (champs modifiables). */
 export async function updateFields(row, values) {
   if (!sheetsClient || !config.sheetId) throw new Error('Google Sheets non configuré');
   const rowNumber = Number(row);
@@ -143,7 +144,7 @@ export async function updateFields(row, values) {
 
   await sheetsClient.spreadsheets.values.update({
     spreadsheetId: config.sheetId,
-    range: `${config.sheetTab}!B${rowNumber}:F${rowNumber}`,
+    range: `${config.sheetTab}!B${rowNumber}:G${rowNumber}`,
     valueInputOption: 'USER_ENTERED',
     requestBody: {
       values: [[
@@ -152,6 +153,7 @@ export async function updateFields(row, values) {
         values.montant || '',
         values.facture || '',
         values.fournisseur || '',
+        values.client || '',
       ]],
     },
   });

@@ -76,6 +76,7 @@ export const SHEET_HEADERS = [
   'Montant',
   'N° facture',
   'Fournisseur',
+  'Client',
   'Nom fichier',
   'Lien Drive',
   'Confiance',
