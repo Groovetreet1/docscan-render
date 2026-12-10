@@ -84,6 +84,18 @@ export const SHEET_HEADERS = [
 ];
 
 /** Applique les reglages globaux (DB) par-dessus les valeurs du .env. */
+export const DOCUMENT_TABS = ['Factures', 'Banque', 'Relevé bancaire'];
+
+/** En attendant les colonnes précises de chaque onglet, on garde un socle commun. */
+export function headersFor(tab) {
+  return SHEET_HEADERS;
+}
+
+export function normalizeTab(value) {
+  const input = String(value || '').trim();
+  return DOCUMENT_TABS.includes(input) ? input : config.sheetTab;
+}
+
 export function applySettings(settings) {
   if (!settings) return;
   if (settings.drive_folder_id) config.driveFolderId = idFromUrl(settings.drive_folder_id);

@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { google } from 'googleapis';
-import { config, SHEET_HEADERS } from './config.js';
+import { config, headersFor } from './config.js';
 
 let driveClient = null;
 let sheetsClient = null;
@@ -23,11 +23,11 @@ export function initGoogle() {
 }
 
 /** Vérifie/Crée l'onglet et écrit la ligne d'en-tête si la feuille est vide. */
-export async function ensureSheet() {
+export async function ensureSheet(tabName = config.sheetTab) {
   if (!sheetsClient || !config.sheetId) return;
 
   const spreadsheetId = config.sheetId;
-  const tab = config.sheetTab;
+  const tab = tabName;
 
   const meta = await sheetsClient.spreadsheets.get({
     spreadsheetId,
@@ -51,7 +51,7 @@ export async function ensureSheet() {
       spreadsheetId,
       range: `${tab}!A1:K1`,
       valueInputOption: 'USER_ENTERED',
-      requestBody: { values: [SHEET_HEADERS] },
+      requestBody: { values: [headersFor(tab)] },
     });
   }
 }
@@ -92,12 +92,12 @@ export async function uploadPdf(buffer, fileName) {
   };
 }
 
-export async function appendRow(values) {
+export async function appendRow(values, tabName = config.sheetTab) {
   if (!sheetsClient || !config.sheetId) throw new Error('Google Sheets non configuré');
 
   const { data } = await sheetsClient.spreadsheets.values.append({
     spreadsheetId: config.sheetId,
-    range: `${config.sheetTab}!A:K`,
+    range: `${tabName}!A:K`,
     valueInputOption: 'USER_ENTERED',
     insertDataOption: 'INSERT_ROWS',
     requestBody: { values: [values] },
@@ -112,18 +112,18 @@ export async function appendRow(values) {
   if (!row) {
     const column = await sheetsClient.spreadsheets.values.get({
       spreadsheetId: config.sheetId,
-      range: `${config.sheetTab}!A:A`,
+      range: `${tabName}!A:A`,
     });
     row = column.data.values?.length || null;
   }
   return { row, updatedRange };
 }
 
-export async function readFields(row) {
+export async function readFields(row, tabName = config.sheetTab) {
   if (!sheetsClient || !config.sheetId) throw new Error('Google Sheets non configuré');
   const { data } = await sheetsClient.spreadsheets.values.get({
     spreadsheetId: config.sheetId,
-    range: `${config.sheetTab}!B${row}:G${row}`,
+    range: `${tabName}!B${row}:G${row}`,
   });
   const values = data.values?.[0] || [];
   return {
@@ -137,14 +137,14 @@ export async function readFields(row) {
 }
 
 /** Corrige uniquement les colonnes B a G (champs modifiables). */
-export async function updateFields(row, values) {
+export async function updateFields(row, values, tabName = config.sheetTab) {
   if (!sheetsClient || !config.sheetId) throw new Error('Google Sheets non configuré');
   const rowNumber = Number(row);
   if (!Number.isInteger(rowNumber) || rowNumber < 2) throw new Error('Numéro de ligne invalide');
 
   await sheetsClient.spreadsheets.values.update({
     spreadsheetId: config.sheetId,
-    range: `${config.sheetTab}!B${rowNumber}:G${rowNumber}`,
+    range: `${tabName}!B${rowNumber}:G${rowNumber}`,
     valueInputOption: 'USER_ENTERED',
     requestBody: {
       values: [[

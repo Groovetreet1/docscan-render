@@ -1,9 +1,9 @@
 import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
-import { config } from '../config.js';
+import { config, normalizeTab } from '../config.js';
 import { extractFields } from '../llm.js';
-import { appendRow, readFields, updateFields, uploadPdf } from '../google.js';
+import { appendRow, ensureSheet, readFields, updateFields, uploadPdf } from '../google.js';
 import { requireAuth } from '../auth.js';
 
 const router = Router();
@@ -57,7 +57,7 @@ router.post('/extract', coverOnly, async (req, res, next) => {
     if (!cover) {
       return res.status(400).json({ error: { code: 'MISSING_COVER', message: 'Image manquante' } });
     }
-    return res.json(await extractFields(cover.buffer, cover.mimetype));
+    return res.json(await extractFields(cover.buffer, cover.mimetype, normalizeTab(req.body?.sheetTab)));
   } catch (error) {
     return next(error);
   }
@@ -75,7 +75,7 @@ router.post('/extract-pdf', pdfOnly, async (req, res, next) => {
         error: { code: 'PDF_NEEDS_GEMINI', message: 'L extraction de PDF nécessite le provider Gemini' },
       });
     }
-    return res.json(await extractFields(pdfFile.buffer, 'application/pdf'));
+    return res.json(await extractFields(pdfFile.buffer, 'application/pdf', normalizeTab(req.body?.sheetTab)));
   } catch (error) {
     return next(error);
   }
@@ -98,6 +98,7 @@ router.post(
       }
 
       const fromPdf = String(req.body?.sourcePdf || '') === 'true';
+      const tab = normalizeTab(req.body?.sheetTab);
       if (!coverFile && !fromPdf) {
         return res.status(400).json({ error: { code: 'MISSING_COVER', message: 'Image de la premiere page manquante' } });
       }
@@ -114,7 +115,7 @@ router.post(
       // Si l'interface n'a pas envoyé de titre, on tente l'extraction (secours).
       let extracted = null;
       if (!reviewed.title && coverFile) {
-        extracted = await extractFields(coverFile.buffer, coverFile.mimetype);
+        extracted = await extractFields(coverFile.buffer, coverFile.mimetype, tab);
         reviewed.title = extracted.title || path.parse(pdfFile.originalname).name;
         reviewed.date = reviewed.date || extracted.date || '';
         reviewed.montant = reviewed.montant || extracted.montant || '';
@@ -131,6 +132,7 @@ router.post(
       const needsReview = extracted ? extracted.needsReview : false;
 
       const drive = await uploadPdf(pdfFile.buffer, fileName);
+      await ensureSheet(tab);
       const sheet = await appendRow([
         nowForSheet(),
         reviewed.title,
@@ -143,7 +145,7 @@ router.post(
         drive.webViewLink,
         confidence,
         needsReview ? 'A verifier' : 'OK',
-      ]);
+      ], tab);
 
       return res.status(201).json({
         ok: true,
@@ -152,7 +154,7 @@ router.post(
         needsReview,
         extractionError: extracted?.error || null,
         file: { name: fileName, url: drive.webViewLink, id: drive.id },
-        sheet: { row: sheet.row, tab: config.sheetTab },
+        sheet: { row: sheet.row, tab },
       });
     } catch (error) {
       return next(error);
@@ -160,7 +162,7 @@ router.post(
   },
 );
 
-/** Corrections apres envoi : colonnes B a F uniquement. */
+/** Corrections apres envoi : colonnes B a G de l'onglet concerne. */
 router.patch('/entry/:row', async (req, res, next) => {
   try {
     const row = Number(req.params.row);
@@ -168,7 +170,8 @@ router.patch('/entry/:row', async (req, res, next) => {
       return res.status(400).json({ error: { code: 'BAD_ROW', message: 'Ligne invalide' } });
     }
 
-    const current = await readFields(row);
+    const tab = normalizeTab(req.body?.sheetTab);
+    const current = await readFields(row, tab);
     const provided = (name) => (req.body?.[name] === undefined ? current[name] : String(req.body[name]).trim());
     const values = {
       title: provided('title') || current.title,
@@ -178,8 +181,8 @@ router.patch('/entry/:row', async (req, res, next) => {
       fournisseur: provided('fournisseur'),
       client: provided('client'),
     };
-    await updateFields(row, values);
-    return res.json({ ok: true, row, ...values });
+    await updateFields(row, values, tab);
+    return res.json({ ok: true, row, tab, ...values });
   } catch (error) {
     return next(error);
   }

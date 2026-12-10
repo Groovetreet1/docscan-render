@@ -89,7 +89,7 @@ export function normalizeDate(raw) {
   return null;
 }
 
-export async function callGemini(base64, mimeType, { apiKey, model } = {}) {
+export async function callGemini(base64, mimeType, { apiKey, model, prompt } = {}) {
   const key = apiKey || config.geminiApiKey;
   const name = model || config.geminiModel;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(name)}:generateContent?key=${encodeURIComponent(key)}`;
@@ -100,7 +100,7 @@ export async function callGemini(base64, mimeType, { apiKey, model } = {}) {
     body: JSON.stringify({
       contents: [{
         parts: [
-          { text: EXTRACTION_PROMPT },
+          { text: prompt || EXTRACTION_PROMPT },
           { inlineData: { mimeType, data: base64 } },
         ],
       }],
@@ -120,7 +120,7 @@ export async function callGemini(base64, mimeType, { apiKey, model } = {}) {
   return data?.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
 }
 
-async function callOpenAI(base64, mimeType) {
+async function callOpenAI(base64, mimeType, prompt) {
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -133,7 +133,7 @@ async function callOpenAI(base64, mimeType) {
       temperature: 0,
       response_format: { type: 'json_object' },
       messages: [
-        { role: 'system', content: EXTRACTION_PROMPT },
+        { role: 'system', content: prompt || EXTRACTION_PROMPT },
         {
           role: 'user',
           content: [
@@ -161,12 +161,15 @@ function textOrNull(value) {
  * Extrait les champs depuis une image. En cas d'echec du LLM, renvoie un
  * resultat de secours pour ne pas bloquer l'envoi du document.
  */
-export async function extractFields(imageBuffer, mimeType = 'image/jpeg') {
+export async function extractFields(imageBuffer, mimeType = 'image/jpeg', tab) {
   try {
     const base64 = imageBuffer.toString('base64');
+    const prompt = tab && tab !== 'Factures'
+      ? `${EXTRACTION_PROMPT}\n\nContexte : il s'agit d'un document de type "${tab}". Adapte les champs si ce type de document a ses propres informations (ex: banque, agence, RIB, solde).`
+      : EXTRACTION_PROMPT;
     const text = config.llmProvider === 'openai'
-      ? await callOpenAI(base64, mimeType)
-      : await callGemini(base64, mimeType);
+      ? await callOpenAI(base64, mimeType, prompt)
+      : await callGemini(base64, mimeType, { prompt });
 
     const parsed = parseModelJson(text);
     const dateRaw = textOrNull(parsed.dateRaw) || textOrNull(parsed.date);
