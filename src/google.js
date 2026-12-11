@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { google } from 'googleapis';
-import { columnLetter, config, fieldsFor, headersFor } from './config.js';
+import { DOCUMENT_TABS, columnLetter, config, fieldsFor, headersFor } from './config.js';
 
 let driveClient = null;
 let sheetsClient = null;
@@ -181,6 +181,52 @@ export async function updateFields(row, values, tabName = config.sheetTab) {
     requestBody: { values: [fields.map((field) => values[field] || '')] },
   });
   return { row: rowNumber };
+}
+
+function sheetDate(value) {
+  const text = String(value || '').trim();
+  if (/^\d{5}$/.test(text)) {
+    const date = new Date(Date.UTC(1899, 11, 30) + Number(text) * 86_400_000);
+    return date.toISOString().slice(0, 10);
+  }
+  return text;
+}
+
+/** Liste tous les fichiers déjà enregistrés, lus directement dans la feuille. */
+export async function listFiles() {
+  if (!sheetsClient || !config.sheetId) throw new Error('Google Sheets non configuré');
+  const files = [];
+
+  for (const tab of DOCUMENT_TABS) {
+    const fields = fieldsFor(tab);
+    const nameIndex = 1 + fields.length;
+    const linkIndex = nameIndex + 1;
+    try {
+      const { data } = await sheetsClient.spreadsheets.values.get({
+        spreadsheetId: config.sheetId,
+        range: `${tab}!A1:${columnLetter(linkIndex + 3)}`,
+      });
+      const rows = (data.values || []).slice(1);
+      rows.forEach((row, index) => {
+        const name = row[nameIndex] || '';
+        const url = row[linkIndex] || '';
+        if (!name && !url) return;
+        files.push({
+          id: `${tab}-${index + 2}`,
+          tab,
+          row: index + 2,
+          name,
+          url,
+          title: row[1] || '',
+          date: sheetDate(row[2]),
+          addedAt: row[0] || '',
+        });
+      });
+    } catch (error) {
+      console.warn(`[sheets] lecture ${tab}:`, error.message);
+    }
+  }
+  return files.sort((a, b) => String(b.addedAt).localeCompare(String(a.addedAt)));
 }
 
 export function serviceAccountEmail() {

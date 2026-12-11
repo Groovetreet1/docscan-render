@@ -3,7 +3,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { config, fieldsFor, normalizeTab } from '../config.js';
 import { extractFields } from '../llm.js';
-import { appendRow, ensureSheet, readFields, updateFields, uploadPdf } from '../google.js';
+import { appendRow, ensureSheet, listFiles, readFields, updateFields, uploadPdf } from '../google.js';
 import { requireAuth } from '../auth.js';
 import { enhancePhotoWithGemini } from '../enhance.js';
 
@@ -60,6 +60,15 @@ router.post('/extract', coverOnly, async (req, res, next) => {
       return res.status(400).json({ error: { code: 'MISSING_COVER', message: 'Image manquante' } });
     }
     return res.json(await extractFields(cover.buffer, cover.mimetype, normalizeTab(req.body?.sheetTab)));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/** Bibliothèque : tous les fichiers de la feuille, par onglet. */
+router.get('/files', async (req, res, next) => {
+  try {
+    return res.json({ files: await listFiles() });
   } catch (error) {
     return next(error);
   }

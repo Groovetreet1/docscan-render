@@ -85,6 +85,11 @@ export const SHEET_HEADERS = [
 
 /** Applique les reglages globaux (DB) par-dessus les valeurs du .env. */
 export const DOCUMENT_TABS = ['Factures', 'Banque', 'Relevé bancaire'];
+export const TAB_LABELS = {
+  Factures: 'Factures',
+  Banque: 'Banque',
+  'Relevé bancaire': 'Relevé bancaire',
+};
 
 /** Champs extraits et colonnes de chaque onglet. */
 export const TAB_FIELDS = {
