@@ -162,10 +162,14 @@ router.post(
         reviewed.intituleTiers = reviewed.intituleTiers || extracted.intituleTiers || '';
       }
 
+      const hadTitle = Boolean(reviewed.title);
       if (!reviewed.title) reviewed.title = path.parse(pdfFile.originalname).name || 'document';
       const originalName = String(req.body?.originalName || '').trim();
-      const baseName = fromPdf && originalName ? path.parse(originalName).name : safeFileName(reviewed.title);
-      const fileName = `${safeFileName(baseName)}${reviewed.date && !fromPdf ? ` - ${reviewed.date}` : ''}.pdf`;
+      // Le nom du PDF suit toujours le titre + la date (y compris pour le scanner).
+      const baseName = hadTitle
+        ? safeFileName(reviewed.title)
+        : safeFileName(path.parse(originalName || pdfFile.originalname).name);
+      const fileName = `${baseName}${reviewed.date ? ` - ${reviewed.date}` : ''}.pdf`;
       const confidence = extracted?.confidence || 'reviewed';
       const needsReview = extracted ? extracted.needsReview : false;
 
