@@ -1,9 +1,9 @@
 import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
-import { config, fieldsFor, normalizeTab } from '../config.js';
+import { DOCUMENT_TABS, config, fieldsFor, normalizeTab } from '../config.js';
 import { extractFields } from '../llm.js';
-import { appendRow, ensureSheet, listFiles, readFields, updateFields, uploadPdf } from '../google.js';
+import { appendRow, downloadFile, ensureSheet, getFileFromRow, listFiles, readFields, updateFields, uploadPdf } from '../google.js';
 import { requireAuth } from '../auth.js';
 import { enhancePhotoWithGemini } from '../enhance.js';
 
@@ -60,6 +60,27 @@ router.post('/extract', coverOnly, async (req, res, next) => {
       return res.status(400).json({ error: { code: 'MISSING_COVER', message: 'Image manquante' } });
     }
     return res.json(await extractFields(cover.buffer, cover.mimetype, normalizeTab(req.body?.sheetTab)));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/** Télécharge le PDF d'une ligne, directement depuis Drive. */
+router.get('/files/:tab/:row/content', async (req, res, next) => {
+  try {
+    const { tab, row } = req.params;
+    const rowNumber = Number(row);
+    if (!DOCUMENT_TABS.includes(tab) || !Number.isInteger(rowNumber) || rowNumber < 2) {
+      return res.status(400).json({ error: { code: 'BAD_ROW', message: 'Ligne invalide' } });
+    }
+    const file = await getFileFromRow(tab, rowNumber);
+    if (!file.fileId) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Lien Drive introuvable' } });
+    }
+    const bytes = await downloadFile(file.fileId);
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', `attachment; filename="${file.name.replace(/"/g, '')}"`);
+    return res.send(bytes);
   } catch (error) {
     return next(error);
   }

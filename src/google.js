@@ -229,6 +229,32 @@ export async function listFiles() {
   return files.sort((a, b) => String(b.addedAt).localeCompare(String(a.addedAt)));
 }
 
+/** ID du fichier Drive et nom, lus depuis une ligne de l'onglet. */
+export async function getFileFromRow(tab, row) {
+  const fields = fieldsFor(tab);
+  const linkIndex = 2 + fields.length;
+  const { data } = await sheetsClient.spreadsheets.values.get({
+    spreadsheetId: config.sheetId,
+    range: `${tab}!A${row}:${columnLetter(linkIndex + 1)}${row}`,
+  });
+  const values = data.values?.[0] || [];
+  const link = String(values[linkIndex] || '');
+  const match = link.match(/\/file\/d\/([\w-]+)/);
+  return {
+    fileId: match ? match[1] : null,
+    name: String(values[1 + fields.length] || 'document.pdf'),
+  };
+}
+
+export async function downloadFile(fileId) {
+  if (!driveClient) throw new Error('Google Drive non configuré');
+  const response = await driveClient.files.get(
+    { fileId, alt: 'media', supportsAllDrives: true },
+    { responseType: 'arraybuffer' },
+  );
+  return Buffer.from(response.data);
+}
+
 export function serviceAccountEmail() {
   return authClient?.email || config.serviceAccount?.client_email || null;
 }
