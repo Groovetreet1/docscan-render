@@ -81,6 +81,7 @@ export const SHEET_HEADERS = [
   'Lien Drive',
   'Confiance',
   'Statut',
+  'Commentaire',
 ];
 
 /** Applique les reglages globaux (DB) par-dessus les valeurs du .env. */
@@ -116,7 +117,7 @@ export function fieldsFor(tab) {
 }
 
 export function headersFor(tab) {
-  return ['Ajouté le', ...fieldsFor(tab).map((field) => FIELD_LABELS[field]), 'Nom fichier', 'Lien Drive', 'Confiance', 'Statut'];
+  return ['Ajouté le', ...fieldsFor(tab).map((field) => FIELD_LABELS[field]), 'Nom fichier', 'Lien Drive', 'Confiance', 'Statut', 'Commentaire'];
 }
 
 export function columnLetter(index) {

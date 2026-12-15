@@ -10,6 +10,7 @@ import adminRouter from './routes/admin.js';
 import authRouter from './routes/auth.js';
 import scanRouter from './routes/scan.js';
 import settingsRouter from './routes/settings.js';
+import updateRouter from './routes/update.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -36,6 +37,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/settings', settingsRouter);
+app.use('/api/update', updateRouter);
 app.use('/api', scanRouter);
 
 const distDir = path.resolve(here, '../../frontend/dist');

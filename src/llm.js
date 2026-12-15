@@ -22,7 +22,7 @@ Regles :
 - "title" : le titre ou l'objet principal du document (ex: "Facture n 2026-14", "Contrat de location"). Pas seulement le nom de l'entreprise sauf si c'est le seul intitule.
 - "date" : la date la plus pertinente au format AAAA-MM-JJ. Priorise la date d'emission / date du document, pas l'echeance.
 - "dateRaw" : la date exacte telle qu'ecrite sur le document.
-- "montant" : le montant total (TTC si present), tel qu'ecrit, avec sa devise si visible (ex: "1 234,56 EUR"). null si absent.
+- "montant" : TOUJOURS le prix total / montant total TTC (cherche "Total TTC", "Total", "Montant total", "Grand total", tel qu'ecrit avec sa devise). Ne prends JAMAIS "Net a payer", "Montant hors taxes", "RAS", une ligne individuelle ou un acompte. null si absent.
 - "facture" : le numero de facture / reference du document (ex: "F-2026-014"). null si absent.
 - "fournisseur" : le nom du fournisseur ou de l'emetteur du document (celui qui facture). null si absent.
 - "client" : le nom du client / destinataire facture (ex: "Client: ACME", "A l'attention de ...", "Facture pour ..."). Ne pas confondre avec le fournisseur. null si absent.
@@ -182,7 +182,7 @@ export async function extractFields(imageBuffer, mimeType = 'image/jpeg', tab) {
         ? `${EXTRACTION_PROMPT}\n\nContexte RELEVE BANCAIRE : extrais uniquement le mois du releve, le nom de la banque et l'intitule du tiers (sans autre detail).`
         : tab && tab !== 'Factures'
         ? `${EXTRACTION_PROMPT}\n\nContexte : document de type "${tab}". Adapte les champs si ce type a ses propres informations.`
-        : EXTRACTION_PROMPT;
+        : `${EXTRACTION_PROMPT}\n\nContexte FACTURE : le montant est TOUJOURS le TOTAL TTC ou le prix total, jamais le net a payer ni le montant hors taxes.`;
     const text = config.llmProvider === 'openai'
       ? await callOpenAI(base64, mimeType, prompt)
       : await callGemini(base64, mimeType, { prompt });

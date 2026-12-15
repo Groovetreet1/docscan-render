@@ -154,6 +154,17 @@ export async function appendRow(values, tabName = config.sheetTab) {
   return { row, updatedRange };
 }
 
+/** Toutes les lignes d'un onglet (sans l'en-tête), avec leur numéro de ligne. */
+export async function getRows(tabName) {
+  if (!sheetsClient || !config.sheetId) throw new Error('Google Sheets non configuré');
+  const lastColumn = columnLetter(headersFor(tabName).length);
+  const { data } = await sheetsClient.spreadsheets.values.get({
+    spreadsheetId: config.sheetId,
+    range: `${tabName}!A2:${lastColumn}`,
+  });
+  return (data.values || []).map((values, index) => ({ row: index + 2, values }));
+}
+
 export async function readFields(row, tabName = config.sheetTab) {
   if (!sheetsClient || !config.sheetId) throw new Error('Google Sheets non configuré');
   const fields = fieldsFor(tabName);

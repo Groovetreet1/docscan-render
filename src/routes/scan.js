@@ -3,7 +3,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { DOCUMENT_TABS, config, fieldsFor, normalizeTab } from '../config.js';
 import { extractFields } from '../llm.js';
-import { appendRow, downloadFile, ensureSheet, getFileFromRow, listFiles, readFields, updateFields, uploadPdf } from '../google.js';
+import { appendRow, downloadFile, ensureSheet, getFileFromRow, getRows, listFiles, readFields, updateFields, uploadPdf } from '../google.js';
 import { requireAuth } from '../auth.js';
 import { enhancePhotoWithGemini } from '../enhance.js';
 
@@ -40,6 +40,58 @@ function safeFileName(value) {
     .trim()
     .slice(0, 120);
   return cleaned || 'document';
+}
+
+function amountNumber(value) {
+  const clean = String(value || '').replace(/[\s\u00a0]/g, '').replace(',', '.');
+  const match = clean.match(/-?\d+(?:\.\d+)?/);
+  return match ? Number(match[0]) : null;
+}
+
+/** Cherche un doublon déjà enregistré et explique la différence. */
+async function findDuplicate(tab, values, fileName) {
+  const fields = fieldsFor(tab);
+  const nameIndex = 1 + fields.length;
+  const amountIndex = fields.indexOf('montant') + 1;
+  const dateIndex = fields.indexOf('date') + 1;
+
+  try {
+    const rows = await getRows(tab);
+    for (const entry of rows) {
+      const old = entry.values || [];
+      const matches = [];
+      if (String(old[nameIndex] || '').trim() === fileName) matches.push('même nom de fichier');
+
+      const oldAmount = amountNumber(old[amountIndex]);
+      const newAmount = amountNumber(values[amountIndex]);
+      if (oldAmount !== null && newAmount !== null && oldAmount === newAmount) {
+        matches.push(`même montant (${newAmount})`);
+      }
+      if (dateIndex > 0 && String(old[dateIndex] || '').trim() && String(old[dateIndex]).trim() === String(values[dateIndex] || '').trim()) {
+        matches.push(`même date (${values[dateIndex]})`);
+      }
+      if (!matches.length) continue;
+
+      const differences = [];
+      if (String(old[1] || '').trim() !== String(values[1] || '').trim()) {
+        differences.push(`titre : « ${old[1] || ''} » / « ${values[1] || ''} »`);
+      }
+      if (amountIndex > 0 && amountNumber(old[amountIndex]) !== amountNumber(values[amountIndex])) {
+        differences.push(`montant : ${old[amountIndex] || '—'} / ${values[amountIndex] || '—'}`);
+      }
+      if (dateIndex > 0 && String(old[dateIndex] || '').trim() !== String(values[dateIndex] || '').trim()) {
+        differences.push(`date : ${old[dateIndex] || '—'} / ${values[dateIndex] || '—'}`);
+      }
+
+      return {
+        row: entry.row,
+        comment: `Doublon probable avec ligne ${entry.row}. Points communs : ${matches.join(', ')}. Différences : ${differences.join(' ; ') || 'aucune'}.`,
+      };
+    }
+  } catch (error) {
+    console.warn('[doublons] lecture impossible:', error.message);
+  }
+  return null;
 }
 
 function nowForSheet() {
@@ -204,6 +256,9 @@ router.post(
         confidence,
         needsReview ? 'A verifier' : 'OK',
       ];
+      const duplicate = await findDuplicate(tab, values, fileName);
+      if (duplicate) values[values.length - 2] = 'Doublon?';
+      values.push(duplicate ? duplicate.comment : 'Aucun doublon détecté');
       const sheet = await appendRow(values, tab);
 
       return res.status(201).json({
@@ -212,6 +267,7 @@ router.post(
         confidence,
         needsReview,
         extractionError: extracted?.error || null,
+        duplicate,
         file: { name: fileName, url: drive.webViewLink, id: drive.id },
         sheet: { row: sheet.row, tab },
       });
