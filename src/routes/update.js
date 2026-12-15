@@ -18,6 +18,16 @@ function readManifest() {
   }
 }
 
+router.get('/debug', (req, res) => {
+  return res.json({
+    cwd: process.cwd(),
+    updatesDir,
+    manifestExists: fs.existsSync(manifestPath),
+    apkExists: fs.existsSync(apkPath),
+    files: fs.existsSync(updatesDir) ? fs.readdirSync(updatesDir) : [],
+  });
+});
+
 router.get('/check', (req, res) => {
   const manifest = readManifest();
   if (!manifest?.version || !fs.existsSync(apkPath)) {
