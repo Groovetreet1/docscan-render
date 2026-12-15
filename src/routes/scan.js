@@ -42,6 +42,19 @@ function safeFileName(value) {
   return cleaned || 'document';
 }
 
+const FIELD_LABELS = {
+  title: 'Titre',
+  date: 'Date',
+  montant: 'Montant',
+  facture: 'N° facture',
+  fournisseur: 'Fournisseur',
+  client: 'Client',
+  banque: 'Banque',
+  beneficiaire: 'Bénéficiaire',
+  mois: 'Mois',
+  intituleTiers: 'Intitulé tiers',
+};
+
 function amountNumber(value) {
   const clean = String(value || '').replace(/[\s\u00a0]/g, '').replace(',', '.');
   const match = clean.match(/-?\d+(?:\.\d+)?/);
@@ -73,14 +86,16 @@ async function findDuplicate(tab, values, fileName) {
       if (!matches.length) continue;
 
       const differences = [];
-      if (String(old[1] || '').trim() !== String(values[1] || '').trim()) {
-        differences.push(`titre : « ${old[1] || ''} » / « ${values[1] || ''} »`);
-      }
-      if (amountIndex > 0 && amountNumber(old[amountIndex]) !== amountNumber(values[amountIndex])) {
-        differences.push(`montant : ${old[amountIndex] || '—'} / ${values[amountIndex] || '—'}`);
-      }
-      if (dateIndex > 0 && String(old[dateIndex] || '').trim() !== String(values[dateIndex] || '').trim()) {
-        differences.push(`date : ${old[dateIndex] || '—'} / ${values[dateIndex] || '—'}`);
+      fields.forEach((field, index) => {
+        const before = String(old[1 + index] || '').trim();
+        const after = String(values[1 + index] || '').trim();
+        if (before !== after) {
+          differences.push(`${FIELD_LABELS[field] || field} : « ${before || '—'} » / « ${after || '—'} »`);
+        }
+      });
+      const oldName = String(old[nameIndex] || '').trim();
+      if (oldName && oldName !== fileName) {
+        differences.push(`nom de fichier : « ${oldName} » / « ${fileName} »`);
       }
 
       return {
