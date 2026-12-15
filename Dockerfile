@@ -6,6 +6,7 @@ COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund
 
 COPY src ./src
+COPY updates ./updates
 
 ENV PORT=10000
 ENV NODE_ENV=production
