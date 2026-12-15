@@ -25,7 +25,7 @@ router.get('/me', requireAuth, (req, res) => {
   res.json({ user: publicUser(req.user) });
 });
 
-router.post('/change-password', requireAuth, (req, res) => {
+router.post('/change-password', requireAuth, async (req, res) => {
   const current = String(req.body?.currentPassword || '');
   const next = String(req.body?.newPassword || '');
   if (!verifyPassword(current, req.user.password_hash)) {
@@ -34,7 +34,7 @@ router.post('/change-password', requireAuth, (req, res) => {
   if (next.length < 8) {
     return res.status(400).json({ error: { code: 'WEAK_PASSWORD', message: '8 caractères minimum' } });
   }
-  updateUser(req.user.id, { password: next });
+  await updateUser(req.user.id, { password: next });
   return res.json({ ok: true });
 });
 

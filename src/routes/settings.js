@@ -26,7 +26,7 @@ router.get('/', (req, res) => {
   res.json({ ...safeSettings(), canEdit: req.user.role === 'admin' });
 });
 
-router.put('/', requireAdmin, (req, res, next) => {
+router.put('/', requireAdmin, async (req, res, next) => {
   try {
     const body = req.body || {};
     const pick = (camel, upper) => (body[camel] !== undefined ? body[camel] : body[upper]);
@@ -45,7 +45,7 @@ router.put('/', requireAdmin, (req, res, next) => {
     if (body.clearGeminiKey) values.gemini_api_key = '';
     else if (key !== undefined && String(key).trim()) values.gemini_api_key = String(key).trim();
 
-    saveSettings(values);
+    await saveSettings(values);
     applySettings(getSettings());
     if (body.clearGeminiKey) config.geminiApiKey = '';
 

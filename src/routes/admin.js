@@ -13,7 +13,7 @@ router.get('/users', (req, res) => {
   res.json({ users: listUsers().map(publicUser) });
 });
 
-router.post('/users', (req, res) => {
+router.post('/users', async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
   const role = req.body?.role === 'admin' ? 'admin' : 'user';
@@ -28,11 +28,11 @@ router.post('/users', (req, res) => {
     return res.status(409).json({ error: { code: 'EXISTS', message: 'Cet email existe déjà' } });
   }
 
-  const user = createUser(email, password, role);
+  const user = await createUser(email, password, role);
   return res.status(201).json({ user: publicUser(user) });
 });
 
-router.patch('/users/:id', (req, res) => {
+router.patch('/users/:id', async (req, res) => {
   const id = Number(req.params.id);
   const values = {};
   if (req.body?.active !== undefined) values.active = Boolean(req.body.active);
@@ -55,17 +55,17 @@ router.patch('/users/:id', (req, res) => {
     values.email = email;
   }
 
-  const user = updateUser(id, values);
+  const user = await updateUser(id, values);
   if (!user) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Utilisateur introuvable' } });
   return res.json({ user: publicUser(user) });
 });
 
-router.delete('/users/:id', (req, res) => {
+router.delete('/users/:id', async (req, res) => {
   const id = Number(req.params.id);
   if (id === req.user.id) {
     return res.status(400).json({ error: { code: 'SELF', message: 'Impossible de supprimer son propre compte' } });
   }
-  if (!deleteUser(id)) {
+  if (!(await deleteUser(id))) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Utilisateur introuvable' } });
   }
   return res.json({ ok: true });

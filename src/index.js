@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 import { applySettings, config, missingConfig } from './config.js';
-import { getSettings, initDb } from './db.js';
+import { getSettings, initDb, restoreDb } from './db.js';
 import { ensureSheet, initGoogle, serviceAccountEmail } from './google.js';
 import adminRouter from './routes/admin.js';
 import authRouter from './routes/auth.js';
@@ -60,9 +60,10 @@ app.use((error, req, res, next) => {
   });
 });
 
+initGoogle();
+await restoreDb();
 initDb();
 applySettings(getSettings());
-initGoogle();
 
 ensureSheet()
   .then(() => console.log('[google] feuille prête'))

@@ -3,7 +3,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { DOCUMENT_TABS, config, fieldsFor, normalizeTab } from '../config.js';
 import { extractFields } from '../llm.js';
-import { appendRow, downloadFile, ensureSheet, getFileFromRow, getRows, listFiles, readFields, updateFields, uploadPdf } from '../google.js';
+import { appendRow, deleteFileEntry, downloadFile, ensureSheet, getFileFromRow, getRows, listFiles, readFields, updateFields, uploadPdf } from '../google.js';
 import { requireAuth } from '../auth.js';
 import { enhancePhotoWithGemini } from '../enhance.js';
 
@@ -148,6 +148,20 @@ router.get('/files/:tab/:row/content', async (req, res, next) => {
     res.set('Content-Type', 'application/pdf');
     res.set('Content-Disposition', `attachment; filename="${file.name.replace(/"/g, '')}"`);
     return res.send(bytes);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/** Supprime une ligne de la feuille et le PDF Drive correspondant. */
+router.delete('/files/:tab/:row', async (req, res, next) => {
+  try {
+    const { tab, row } = req.params;
+    const rowNumber = Number(row);
+    if (!DOCUMENT_TABS.includes(tab) || !Number.isInteger(rowNumber) || rowNumber < 2) {
+      return res.status(400).json({ error: { code: 'BAD_ROW', message: 'Ligne invalide' } });
+    }
+    return res.json({ ok: true, deleted: await deleteFileEntry(tab, rowNumber) });
   } catch (error) {
     return next(error);
   }

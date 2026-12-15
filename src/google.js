@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { google } from 'googleapis';
 import { DOCUMENT_TABS, columnLetter, config, fieldsFor, headersFor } from './config.js';
@@ -264,6 +265,91 @@ export async function downloadFile(fileId) {
     { responseType: 'arraybuffer' },
   );
   return Buffer.from(response.data);
+}
+
+/** Supprime le PDF dans Drive et vide la ligne correspondante de la feuille. */
+export async function deleteFileEntry(tab, row) {
+  if (!sheetsClient || !config.sheetId) throw new Error('Google Sheets non configuré');
+  const rowNumber = Number(row);
+  if (!Number.isInteger(rowNumber) || rowNumber < 2) throw new Error('Numéro de ligne invalide');
+
+  const info = await getFileFromRow(tab, rowNumber);
+  if (info.fileId && driveClient) {
+    try {
+      await driveClient.files.update({
+        fileId: info.fileId,
+        requestBody: { trashed: true },
+        fields: 'id,trashed',
+        supportsAllDrives: true,
+      });
+    } catch (error) {
+      console.warn('[drive] mise à la corbeille du PDF impossible:', error.message);
+    }
+  }
+
+  const lastColumn = columnLetter(headersFor(tab).length);
+  await sheetsClient.spreadsheets.values.clear({
+    spreadsheetId: config.sheetId,
+    range: `${tab}!A${rowNumber}:${lastColumn}${rowNumber}`,
+  });
+  return { row: rowNumber, fileId: info.fileId || null };
+}
+
+/** La base (comptes + réglages) est gardée dans Drive pour survivre aux redéploiements. */
+const STATE_FILE_NAME = 'docscan-state.db';
+
+async function findStateFile() {
+  const list = await driveClient.files.list({
+    q: `name = '${STATE_FILE_NAME}' and trashed = false`,
+    corpora: 'drive',
+    driveId: config.driveFolderId,
+    includeItemsFromAllDrives: true,
+    supportsAllDrives: true,
+    fields: 'files(id)',
+    pageSize: 5,
+  });
+  return list.data.files?.[0]?.id || null;
+}
+
+export async function restoreState(targetPath) {
+  if (!driveClient || !config.driveFolderId) return false;
+  try {
+    const id = await findStateFile();
+    if (!id) return false;
+    const response = await driveClient.files.get(
+      { fileId: id, alt: 'media', supportsAllDrives: true },
+      { responseType: 'arraybuffer' },
+    );
+    fs.writeFileSync(targetPath, Buffer.from(response.data));
+    console.log('[state] base restaurée depuis Drive');
+    return true;
+  } catch (error) {
+    console.warn('[state] restauration impossible:', error.message);
+    return false;
+  }
+}
+
+export async function persistState(sourcePath) {
+  if (!driveClient || !config.driveFolderId) return;
+  try {
+    const media = {
+      mimeType: 'application/octet-stream',
+      body: Readable.from([fs.readFileSync(sourcePath)]),
+    };
+    const id = await findStateFile();
+    if (id) {
+      await driveClient.files.update({ fileId: id, media, fields: 'id' });
+    } else {
+      await driveClient.files.create({
+        supportsAllDrives: true,
+        requestBody: { name: STATE_FILE_NAME, parents: [config.driveFolderId] },
+        media,
+        fields: 'id',
+      });
+    }
+  } catch (error) {
+    console.warn('[state] sauvegarde impossible:', error.message);
+  }
 }
 
 export function serviceAccountEmail() {

@@ -3,9 +3,25 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { config } from './config.js';
+import { persistState, restoreState } from './google.js';
 import { hashPassword } from './password.js';
 
 let db = null;
+const dbPath = path.join(config.dataDir, 'docscan.db');
+
+/** Restaure la base depuis Drive avant de l'ouvrir (les conteneurs Render sont éphémères). */
+export async function restoreDb() {
+  fs.mkdirSync(config.dataDir, { recursive: true });
+  await restoreState(dbPath);
+}
+
+async function persistDb() {
+  try {
+    await persistState(dbPath);
+  } catch (error) {
+    console.warn('[db] synchronisation Drive impossible:', error.message);
+  }
+}
 
 function deriveKey(salt) {
   return crypto.scryptSync(config.jwtSecret || 'dev-only-change-me', salt, 32);
@@ -38,7 +54,7 @@ function decrypt(value) {
 
 export function initDb() {
   fs.mkdirSync(config.dataDir, { recursive: true });
-  db = new DatabaseSync(path.join(config.dataDir, 'docscan.db'));
+  db = new DatabaseSync(dbPath);
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -85,7 +101,7 @@ export function getSettings() {
   return { ...row, gemini_api_key: decrypt(row.gemini_api_key) };
 }
 
-export function saveSettings(values) {
+export async function saveSettings(values) {
   const current = getSettings();
   const next = {
     drive_folder_id: values.drive_folder_id ?? current.drive_folder_id,
@@ -108,6 +124,7 @@ export function saveSettings(values) {
     encrypt(next.gemini_api_key || ''),
     new Date().toISOString(),
   );
+  await persistDb();
   return getSettings();
 }
 
@@ -123,14 +140,15 @@ export function findUserById(id) {
   return need().prepare('SELECT id, email, role, active FROM users WHERE id = ?').get(id);
 }
 
-export function createUser(email, password, role = 'user') {
+export async function createUser(email, password, role = 'user') {
   const result = need().prepare(
     'INSERT INTO users (email, password_hash, role, active, created_at) VALUES (?, ?, ?, 1, ?)',
   ).run(String(email).toLowerCase(), hashPassword(password), role === 'admin' ? 'admin' : 'user', new Date().toISOString());
+  await persistDb();
   return findUserById(Number(result.lastInsertRowid));
 }
 
-export function updateUser(id, values) {
+export async function updateUser(id, values) {
   const current = findUserById(id);
   if (!current) return null;
   const active = values.active === undefined ? current.active : (values.active ? 1 : 0);
@@ -139,9 +157,12 @@ export function updateUser(id, values) {
 
   need().prepare('UPDATE users SET email = ?, active = ?, role = ?, password_hash = COALESCE(?, password_hash) WHERE id = ?')
     .run(values.email || current.email, active, role, passwordHash, id);
+  await persistDb();
   return findUserById(id);
 }
 
-export function deleteUser(id) {
-  return need().prepare('DELETE FROM users WHERE id = ?').run(id).changes > 0;
+export async function deleteUser(id) {
+  const removed = need().prepare('DELETE FROM users WHERE id = ?').run(id).changes > 0;
+  if (removed) await persistDb();
+  return removed;
 }
