@@ -76,6 +76,11 @@ export function initDb() {
     );
   `);
 
+  const columns = db.prepare('PRAGMA table_info(settings)').all().map((column) => column.name);
+  if (!columns.includes('sections_json')) {
+    db.exec("ALTER TABLE settings ADD COLUMN sections_json TEXT NOT NULL DEFAULT ''");
+  }
+
   const adminCount = db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin'").get().count;
   if (adminCount === 0 && config.adminEmail && config.adminPassword) {
     db.prepare('INSERT INTO users (email, password_hash, role, active, created_at) VALUES (?, ?, ?, 1, ?)')
@@ -126,6 +131,23 @@ export async function saveSettings(values) {
   );
   await persistDb();
   return getSettings();
+}
+
+export function getStoredSections() {
+  const raw = need().prepare('SELECT sections_json FROM settings WHERE id = 1').get()?.sections_json;
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+export async function saveSections(sections) {
+  need().prepare('UPDATE settings SET sections_json = ?, updated_at = ? WHERE id = 1')
+    .run(JSON.stringify(sections), new Date().toISOString());
+  await persistDb();
+  return getStoredSections();
 }
 
 export function listUsers() {

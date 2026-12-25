@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { google } from 'googleapis';
-import { DOCUMENT_TABS, columnLetter, config, fieldsFor, headersFor } from './config.js';
+import { columnLetter, config, documentTabs, fieldsFor, headersFor } from './config.js';
 
 let driveClient = null;
 let sheetsClient = null;
@@ -209,7 +209,7 @@ export async function listFiles() {
   if (!sheetsClient || !config.sheetId) throw new Error('Google Sheets non configuré');
   const files = [];
 
-  for (const tab of DOCUMENT_TABS) {
+  for (const tab of documentTabs()) {
     const fields = fieldsFor(tab);
     const nameIndex = 1 + fields.length;
     const linkIndex = nameIndex + 1;
@@ -306,7 +306,8 @@ async function findStateFile() {
     includeItemsFromAllDrives: true,
     supportsAllDrives: true,
     fields: 'files(id)',
-    pageSize: 5,
+    orderBy: 'createdTime desc',
+    pageSize: 20,
   });
   return list.data.files?.[0]?.id || null;
 }
@@ -338,7 +339,7 @@ export async function persistState(sourcePath) {
     };
     const id = await findStateFile();
     if (id) {
-      await driveClient.files.update({ fileId: id, media, fields: 'id' });
+      await driveClient.files.update({ fileId: id, media, fields: 'id', supportsAllDrives: true });
     } else {
       await driveClient.files.create({
         supportsAllDrives: true,

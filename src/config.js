@@ -85,39 +85,94 @@ export const SHEET_HEADERS = [
 ];
 
 /** Applique les reglages globaux (DB) par-dessus les valeurs du .env. */
-export const DOCUMENT_TABS = ['Factures', 'Banque', 'Relevé bancaire'];
-export const TAB_LABELS = {
-  Factures: 'Factures',
-  Banque: 'Banque',
-  'Relevé bancaire': 'Relevé bancaire',
-};
 
-/** Champs extraits et colonnes de chaque onglet. */
-export const TAB_FIELDS = {
-  Factures: ['title', 'date', 'montant', 'facture', 'fournisseur', 'client'],
-  Banque: ['date', 'banque', 'beneficiaire', 'montant'],
-  'Relevé bancaire': ['mois', 'banque', 'intituleTiers'],
-};
+/** Options de champs disponibles pour composer une catégorie. */
+export const BASE_FIELDS = [
+  { key: 'title', label: 'Titre' },
+  { key: 'date', label: 'Date document' },
+  { key: 'montant', label: 'Montant' },
+  { key: 'facture', label: 'N° facture' },
+  { key: 'fournisseur', label: 'Fournisseur' },
+  { key: 'client', label: 'Client' },
+  { key: 'banque', label: 'Banque' },
+  { key: 'beneficiaire', label: 'Bénéficiaire' },
+  { key: 'mois', label: 'Mois' },
+  { key: 'intituleTiers', label: 'Intitulé tiers' },
+];
 
-const FIELD_LABELS = {
-  title: 'Titre',
-  date: 'Date document',
-  montant: 'Montant',
-  facture: 'N° facture',
-  fournisseur: 'Fournisseur',
-  client: 'Client',
-  banque: 'Banque',
-  beneficiaire: 'Bénéficiaire',
-  mois: 'Mois',
-  intituleTiers: 'Intitulé tiers',
-};
+export const BASE_LABELS = Object.fromEntries(BASE_FIELDS.map((field) => [field.key, field.label]));
+
+export const DEFAULT_SECTIONS = [
+  { name: 'Factures', fields: ['title', 'date', 'montant', 'facture', 'fournisseur', 'client'] },
+  { name: 'Banque', fields: ['date', 'banque', 'beneficiaire', 'montant'] },
+  { name: 'Relevé bancaire', fields: ['mois', 'banque', 'intituleTiers'] },
+];
+
+let sections = DEFAULT_SECTIONS.map((section) => ({
+  name: section.name,
+  fields: section.fields.map((key) => ({ key, label: BASE_LABELS[key] || key })),
+}));
+
+export function getSections() {
+  return sections.map((section) => ({
+    name: section.name,
+    fields: section.fields.map((field) => ({ ...field })),
+  }));
+}
+
+function fieldKey(value, label) {
+  const key = String(value || '').trim();
+  if (BASE_LABELS[key]) return key;
+  const source = label || key;
+  const slug = String(source).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 32);
+  return slug ? `custom_${slug}` : '';
+}
+
+export function setSections(list) {
+  if (!Array.isArray(list) || !list.length) throw new Error('Liste de catégories invalide');
+  const names = new Set();
+  const next = [];
+  for (const item of list) {
+    const name = String(item?.name || '').trim().slice(0, 60);
+    if (!name || names.has(name) || /[!'":\\/?*\[\]]/.test(name)) {
+      throw new Error(`Nom de catégorie invalide : ${name}`);
+    }
+    names.add(name);
+    const rawFields = Array.isArray(item.fields) ? item.fields : [];
+    const keys = new Set();
+    const fields = [];
+    for (const field of rawFields) {
+      const label = String(typeof field === 'string' ? (BASE_LABELS[field] || field) : (field?.label || '')).trim().slice(0, 60);
+      const key = fieldKey(typeof field === 'string' ? field : field?.key, label);
+      if (!key || keys.has(key)) continue;
+      keys.add(key);
+      fields.push({ key, label: label || BASE_LABELS[key] || key });
+    }
+    if (!fields.length) throw new Error(`Aucun champ sélectionné pour « ${name} »`);
+    next.push({ name, fields: fields.slice(0, 20) });
+  }
+  sections = next;
+  return getSections();
+}
+
+export function documentTabs() {
+  return sections.map((section) => section.name);
+}
+
+export function fieldLabels(tab) {
+  const section = sections.find((item) => item.name === tab) || sections[0];
+  return Object.fromEntries(section.fields.map((field) => [field.key, field.label]));
+}
 
 export function fieldsFor(tab) {
-  return TAB_FIELDS[tab] || TAB_FIELDS.Factures;
+  const section = sections.find((item) => item.name === tab) || sections[0];
+  return section.fields.map((field) => field.key);
 }
 
 export function headersFor(tab) {
-  return ['Ajouté le', ...fieldsFor(tab).map((field) => FIELD_LABELS[field]), 'Nom fichier', 'Lien Drive', 'Confiance', 'Statut', 'Commentaire'];
+  const labels = fieldLabels(tab);
+  return ['Ajouté le', ...fieldsFor(tab).map((field) => labels[field] || field), 'Nom fichier', 'Lien Drive', 'Confiance', 'Statut', 'Commentaire'];
 }
 
 export function columnLetter(index) {
@@ -133,7 +188,10 @@ export function columnLetter(index) {
 
 export function normalizeTab(value) {
   const input = String(value || '').trim();
-  return DOCUMENT_TABS.includes(input) ? input : config.sheetTab;
+  const tabs = documentTabs();
+  if (tabs.includes(input)) return input;
+  if (tabs.includes(config.sheetTab)) return config.sheetTab;
+  return tabs[0];
 }
 
 export function applySettings(settings) {

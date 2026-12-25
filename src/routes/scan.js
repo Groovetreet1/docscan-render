@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
-import { DOCUMENT_TABS, config, fieldsFor, normalizeTab } from '../config.js';
+import { config, documentTabs, fieldLabels, fieldsFor, normalizeTab } from '../config.js';
 import { extractFields } from '../llm.js';
 import { appendRow, deleteFileEntry, downloadFile, ensureSheet, getFileFromRow, getRows, listFiles, readFields, updateFields, uploadPdf } from '../google.js';
 import { requireAuth } from '../auth.js';
@@ -42,19 +42,6 @@ function safeFileName(value) {
   return cleaned || 'document';
 }
 
-const FIELD_LABELS = {
-  title: 'Titre',
-  date: 'Date',
-  montant: 'Montant',
-  facture: 'N° facture',
-  fournisseur: 'Fournisseur',
-  client: 'Client',
-  banque: 'Banque',
-  beneficiaire: 'Bénéficiaire',
-  mois: 'Mois',
-  intituleTiers: 'Intitulé tiers',
-};
-
 function amountNumber(value) {
   const clean = String(value || '').replace(/[\s\u00a0]/g, '').replace(',', '.');
   const match = clean.match(/-?\d+(?:\.\d+)?/);
@@ -64,6 +51,7 @@ function amountNumber(value) {
 /** Cherche un doublon déjà enregistré et explique la différence. */
 async function findDuplicate(tab, values, fileName) {
   const fields = fieldsFor(tab);
+  const labels = fieldLabels(tab);
   const nameIndex = 1 + fields.length;
   const amountIndex = fields.indexOf('montant') + 1;
   const dateIndex = fields.indexOf('date') + 1;
@@ -75,8 +63,8 @@ async function findDuplicate(tab, values, fileName) {
       const matches = [];
       if (String(old[nameIndex] || '').trim() === fileName) matches.push('même nom de fichier');
 
-      const oldAmount = amountNumber(old[amountIndex]);
-      const newAmount = amountNumber(values[amountIndex]);
+      const oldAmount = amountIndex > 0 ? amountNumber(old[amountIndex]) : null;
+      const newAmount = amountIndex > 0 ? amountNumber(values[amountIndex]) : null;
       if (oldAmount !== null && newAmount !== null && oldAmount === newAmount) {
         matches.push(`même montant (${newAmount})`);
       }
@@ -90,7 +78,7 @@ async function findDuplicate(tab, values, fileName) {
         const before = String(old[1 + index] || '').trim();
         const after = String(values[1 + index] || '').trim();
         if (before !== after) {
-          differences.push(`${FIELD_LABELS[field] || field} : « ${before || '—'} » / « ${after || '—'} »`);
+          differences.push(`${labels[field] || field} : « ${before || '—'} » / « ${after || '—'} »`);
         }
       });
       const oldName = String(old[nameIndex] || '').trim();
@@ -137,7 +125,7 @@ router.get('/files/:tab/:row/content', async (req, res, next) => {
   try {
     const { tab, row } = req.params;
     const rowNumber = Number(row);
-    if (!DOCUMENT_TABS.includes(tab) || !Number.isInteger(rowNumber) || rowNumber < 2) {
+    if (!documentTabs().includes(tab) || !Number.isInteger(rowNumber) || rowNumber < 2) {
       return res.status(400).json({ error: { code: 'BAD_ROW', message: 'Ligne invalide' } });
     }
     const file = await getFileFromRow(tab, rowNumber);
@@ -158,7 +146,7 @@ router.delete('/files/:tab/:row', async (req, res, next) => {
   try {
     const { tab, row } = req.params;
     const rowNumber = Number(row);
-    if (!DOCUMENT_TABS.includes(tab) || !Number.isInteger(rowNumber) || rowNumber < 2) {
+    if (!documentTabs().includes(tab) || !Number.isInteger(rowNumber) || rowNumber < 2) {
       return res.status(400).json({ error: { code: 'BAD_ROW', message: 'Ligne invalide' } });
     }
     return res.json({ ok: true, deleted: await deleteFileEntry(tab, rowNumber) });

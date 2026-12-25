@@ -3,12 +3,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
-import { applySettings, config, missingConfig } from './config.js';
-import { getSettings, initDb, restoreDb } from './db.js';
+import { applySettings, config, documentTabs, missingConfig, setSections } from './config.js';
+import { getSettings, getStoredSections, initDb, restoreDb } from './db.js';
 import { ensureSheet, initGoogle, serviceAccountEmail } from './google.js';
 import adminRouter from './routes/admin.js';
 import authRouter from './routes/auth.js';
 import scanRouter from './routes/scan.js';
+import sectionsRouter from './routes/sections.js';
 import settingsRouter from './routes/settings.js';
 import updateRouter from './routes/update.js';
 
@@ -37,6 +38,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/settings', settingsRouter);
+app.use('/api/sections', sectionsRouter);
 app.use('/api/update', updateRouter);
 app.use('/api', scanRouter);
 
@@ -64,9 +66,17 @@ initGoogle();
 await restoreDb();
 initDb();
 applySettings(getSettings());
+const storedSections = getStoredSections();
+if (storedSections) {
+  try {
+    setSections(storedSections);
+  } catch (error) {
+    console.warn('[sections] configuration invalide, défaut utilisé:', error.message);
+  }
+}
 
-ensureSheet()
-  .then(() => console.log('[google] feuille prête'))
+Promise.all(documentTabs().map((tab) => ensureSheet(tab)))
+  .then(() => console.log('[google] feuilles prêtes'))
   .catch((error) => console.warn('[google] initialisation feuille impossible:', error.message));
 
 app.listen(config.port, () => {

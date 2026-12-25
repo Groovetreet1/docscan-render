@@ -1,4 +1,4 @@
-import { config } from './config.js';
+import { config, fieldLabels, fieldsFor } from './config.js';
 
 const EXTRACTION_PROMPT = `Tu es un extracteur de donnees documentaires. Analyse l'image fournie : c'est un document photographie ou scanne.
 
@@ -101,7 +101,7 @@ export function normalizeDate(raw) {
   return null;
 }
 
-export async function callGemini(base64, mimeType, { apiKey, model, prompt } = {}) {
+export async function callGemini(base64, mimeType, { apiKey, model, prompt, schema } = {}) {
   const key = apiKey || config.geminiApiKey;
   const name = model || config.geminiModel;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(name)}:generateContent?key=${encodeURIComponent(key)}`;
@@ -119,7 +119,7 @@ export async function callGemini(base64, mimeType, { apiKey, model, prompt } = {
       generationConfig: {
         temperature: 0,
         responseMimeType: 'application/json',
-        responseSchema: RESPONSE_SCHEMA,
+        responseSchema: schema || RESPONSE_SCHEMA,
       },
     }),
   });
@@ -169,67 +169,77 @@ function textOrNull(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+const FIELD_RULES = {
+  title: `- "title" : le titre ou l'objet principal du document (ex: "Facture n 2026-14", "Bon de commande"). Pas seulement le nom de l'entreprise sauf si c'est le seul intitule.`,
+  date: `- "date" : la date la plus pertinente au format AAAA-MM-JJ. Priorise la date d'emission / date du document, pas l'echeance.`,
+  dateRaw: `- "dateRaw" : la date exacte telle qu'ecrite sur le document.`,
+  montant: `- "montant" : TOUJOURS le prix total / montant total TTC (cherche "Total TTC", "Total", "Montant total", "Grand total", tel qu'ecrit avec sa devise). Ne prends JAMAIS "Net a payer", "Montant hors taxes", "RAS", une ligne individuelle ou un acompte. null si absent.`,
+  facture: `- "facture" : le numero de facture / reference du document (ex: "F-2026-014"). null si absent.`,
+  fournisseur: `- "fournisseur" : le nom du fournisseur ou de l'emetteur du document (celui qui facture). null si absent.`,
+  client: `- "client" : le nom du client / destinataire facture. Ne pas confondre avec le fournisseur. null si absent.`,
+  banque: `- "banque" : le nom de la banque. null si absent.`,
+  beneficiaire: `- "beneficiaire" : le nom du beneficiaire du virement/paiement. null si absent.`,
+  mois: `- "mois" : le mois du document, tel qu'ecrit (ex: "12/2026", "Decembre 2026"). null si absent.`,
+  intituleTiers: `- "intituleTiers" : l'intitule du tiers (libelle de l'operation / nom du tiers) uniquement, sans detail supplementaire. null si absent.`,
+};
+
+/** Construit le prompt et le schema selon les champs de la categorie choisie. */
+export function buildExtraction(tab) {
+  const fields = fieldsFor(tab);
+  const labels = fieldLabels(tab);
+  const keys = ['title', 'date', 'dateRaw', ...fields].filter((key, index, list) => list.indexOf(key) === index);
+  const rules = keys.map((key) => FIELD_RULES[key]
+    || `- "${key}" : ${labels[key] || key} tel qu'ecrit sur le document. null si absent.`);
+  const context = tab === 'Banque'
+    ? 'Contexte BANQUE : extrais surtout la date, le nom de la banque (souvent juste sous la date), le beneficiaire et le montant.'
+    : tab === 'Relevé bancaire'
+      ? "Contexte RELEVE BANCAIRE : extrais uniquement le mois du releve, le nom de la banque et l'intitule du tiers (sans autre detail)."
+      : tab && tab !== 'Factures'
+        ? `Contexte : document de type "${tab}". Concentre-toi sur les champs demandes : ${fields.map((key) => labels[key] || key).join(', ')}.`
+        : 'Contexte FACTURE : le montant est TOUJOURS le TOTAL TTC ou le prix total, jamais le net a payer ni le montant hors taxes.';
+
+  const prompt = `Tu es un extracteur de donnees documentaires. Analyse l'image fournie : c'est un document photographie ou scanne.\n\nReponds UNIQUEMENT avec un objet JSON valide, sans Markdown, avec exactement ces cles :\n{\n${keys.map((key) => `  "${key}": string|null`).join(',\n')},\n  "confidence": "high"|"medium"|"low"\n}\n\nRegles :\n${rules.join('\n')}\n- Si une information est absente ou illisible, mets null. Ne devine jamais.\n- Reponds en JSON brut, rien d'autre.\n\n${context}`;
+  const properties = Object.fromEntries(keys.map((key) => [key, { type: 'STRING', nullable: true }]));
+  properties.confidence = { type: 'STRING', enum: ['high', 'medium', 'low'] };
+  const schema = { type: 'OBJECT', properties, required: [...keys, 'confidence'] };
+  return { fields, keys, prompt, schema };
+}
+
 /**
  * Extrait les champs depuis une image. En cas d'echec du LLM, renvoie un
  * resultat de secours pour ne pas bloquer l'envoi du document.
  */
 export async function extractFields(imageBuffer, mimeType = 'image/jpeg', tab) {
+  const { fields, keys, prompt, schema } = buildExtraction(tab);
+  const empty = Object.fromEntries(keys.map((key) => [key, null]));
   try {
     const base64 = imageBuffer.toString('base64');
-    const prompt = tab === 'Banque'
-      ? `${EXTRACTION_PROMPT}\n\nContexte BANQUE : extrais surtout la date, le nom de la banque (souvent juste sous la date), le beneficiaire et le montant.`
-      : tab === 'Relevé bancaire'
-        ? `${EXTRACTION_PROMPT}\n\nContexte RELEVE BANCAIRE : extrais uniquement le mois du releve, le nom de la banque et l'intitule du tiers (sans autre detail).`
-        : tab && tab !== 'Factures'
-        ? `${EXTRACTION_PROMPT}\n\nContexte : document de type "${tab}". Adapte les champs si ce type a ses propres informations.`
-        : `${EXTRACTION_PROMPT}\n\nContexte FACTURE : le montant est TOUJOURS le TOTAL TTC ou le prix total, jamais le net a payer ni le montant hors taxes.`;
     const text = config.llmProvider === 'openai'
       ? await callOpenAI(base64, mimeType, prompt)
-      : await callGemini(base64, mimeType, { prompt });
+      : await callGemini(base64, mimeType, { prompt, schema });
 
     const parsed = parseModelJson(text);
     const dateRaw = textOrNull(parsed.dateRaw) || textOrNull(parsed.date);
-    const date = normalizeDate(parsed.date) || normalizeDate(dateRaw);
-    const result = {
-      title: textOrNull(parsed.title),
-      date,
-      dateRaw,
-      montant: textOrNull(parsed.montant),
-      facture: textOrNull(parsed.facture),
-      fournisseur: textOrNull(parsed.fournisseur),
-      client: textOrNull(parsed.client),
-      banque: textOrNull(parsed.banque),
-      beneficiaire: textOrNull(parsed.beneficiaire),
-      mois: textOrNull(parsed.mois),
-      intituleTiers: textOrNull(parsed.intituleTiers),
-    };
+    const result = { ...empty, dateRaw };
+    result.date = normalizeDate(parsed.date) || normalizeDate(dateRaw);
+    for (const key of fields) {
+      if (key === 'date') continue;
+      result[key] = textOrNull(parsed[key]);
+    }
     const complete = tab === 'Banque'
       ? Boolean(result.date && result.banque && result.beneficiaire && result.montant)
       : tab === 'Relevé bancaire'
         ? Boolean(result.mois && result.banque && result.intituleTiers)
-        : Boolean(result.title && result.date);
+        : tab === 'Factures'
+          ? Boolean(result.title && result.date)
+          : fields.some((key) => Boolean(result[key]));
     const confidence = ['high', 'medium', 'low'].includes(parsed.confidence)
       ? parsed.confidence
       : (complete ? 'high' : 'low');
 
     return { ...result, confidence, needsReview: !complete, error: null };
   } catch (error) {
-    return {
-      title: null,
-      date: null,
-      dateRaw: null,
-      montant: null,
-      facture: null,
-      fournisseur: null,
-      client: null,
-      banque: null,
-      beneficiaire: null,
-      mois: null,
-      intituleTiers: null,
-      confidence: 'low',
-      needsReview: true,
-      error: error.message,
-    };
+    return { ...empty, confidence: 'low', needsReview: true, error: error.message };
   }
 }
 
