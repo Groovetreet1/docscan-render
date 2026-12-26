@@ -224,6 +224,21 @@ function sheetDate(value) {
   return text;
 }
 
+/** URL réelle des cellules d'une colonne (liens et puces de fichier Drive), indexées par ligne - 1. */
+async function readLinkColumn(tab, column) {
+  const { data } = await sheetsClient.spreadsheets.get({
+    spreadsheetId: config.sheetId,
+    ranges: [`${tab}!${column}:${column}`],
+    includeGridData: true,
+    fields: 'sheets.data.rowData.values(hyperlink,chipRuns)',
+  });
+  const rows = data.sheets?.[0]?.data?.[0]?.rowData || [];
+  return rows.map((row) => {
+    const cell = row.values?.[0] || {};
+    return cell.hyperlink || cell.chipRuns?.[0]?.chip?.richLinkProperties?.uri || '';
+  });
+}
+
 /** Liste tous les fichiers déjà enregistrés, lus directement dans la feuille. */
 export async function listFiles() {
   if (!sheetsClient || !config.sheetId) throw new Error('Google Sheets non configuré');
@@ -238,19 +253,23 @@ export async function listFiles() {
         spreadsheetId: config.sheetId,
         range: `${tab}!A1:${columnLetter(linkIndex + 3)}`,
       });
+      const links = await readLinkColumn(tab, columnLetter(linkIndex + 1));
       const rows = (data.values || []).slice(1);
       rows.forEach((row, index) => {
         const name = row[nameIndex] || '';
-        const url = row[linkIndex] || '';
+        const text = String(row[linkIndex] || '');
+        const url = links[index + 1] || (text.startsWith('http') ? text : '');
         if (!name && !url) return;
+        const titleIndex = fields.indexOf('title');
+        const dateIndex = fields.indexOf('date');
         files.push({
           id: `${tab}-${index + 2}`,
           tab,
           row: index + 2,
           name,
           url,
-          title: row[1] || '',
-          date: sheetDate(row[2]),
+          title: titleIndex >= 0 ? row[1 + titleIndex] || '' : '',
+          date: dateIndex >= 0 ? sheetDate(row[1 + dateIndex]) : '',
           addedAt: row[0] || '',
         });
       });
@@ -270,7 +289,8 @@ export async function getFileFromRow(tab, row) {
     range: `${tab}!A${row}:${columnLetter(linkIndex + 1)}${row}`,
   });
   const values = data.values?.[0] || [];
-  const link = String(values[linkIndex] || '');
+  const links = await readLinkColumn(tab, columnLetter(linkIndex + 1));
+  const link = links[row - 1] || String(values[linkIndex] || '');
   const match = link.match(/\/file\/d\/([\w-]+)/);
   return {
     fileId: match ? match[1] : null,
