@@ -91,6 +91,26 @@ export async function folderForTab(tabName) {
   return id;
 }
 
+/** Liens directs vers le dossier Drive et l'onglet de la feuille, par catégorie. */
+export async function sectionLinks(names) {
+  if (!sheetsClient || !config.sheetId || !driveClient) return {};
+  const meta = await sheetsClient.spreadsheets.get({
+    spreadsheetId: config.sheetId,
+    fields: 'sheets.properties',
+  });
+  const gids = new Map((meta.data.sheets || []).map((sheet) => [sheet.properties?.title, sheet.properties?.sheetId]));
+  const links = {};
+  for (const name of names) {
+    const folderId = await folderForTab(name);
+    const gid = gids.get(name);
+    links[name] = {
+      folderUrl: `https://drive.google.com/drive/folders/${folderId}`,
+      sheetUrl: `https://docs.google.com/spreadsheets/d/${config.sheetId}/edit${gid === undefined ? '' : `#gid=${gid}`}`,
+    };
+  }
+  return links;
+}
+
 export async function uploadPdf(buffer, fileName, tabName) {
   if (!driveClient) throw new Error('Google Drive non configuré');
   const folderId = await folderForTab(tabName);

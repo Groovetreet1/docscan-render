@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../auth.js';
 import { BASE_FIELDS, config, getSections, setSections } from '../config.js';
 import { getStoredSections, saveSections } from '../db.js';
-import { ensureSheet, folderForTab } from '../google.js';
+import { ensureSheet, folderForTab, sectionLinks } from '../google.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -13,6 +13,15 @@ router.get('/', (req, res) => {
     options: BASE_FIELDS,
     canEdit: req.user.role === 'admin',
   });
+});
+
+router.get('/links', async (req, res, next) => {
+  try {
+    const links = await sectionLinks(getSections().map((section) => section.name));
+    return res.json({ links, sheetId: config.sheetId, folderId: config.driveFolderId });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 router.post('/', requireAdmin, async (req, res, next) => {
